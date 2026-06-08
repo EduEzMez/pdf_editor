@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>PDF Form Builder · Crea PDFs editables</title>
+<title>TinyPDF · Editor de PDFs</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M22 18 L18 42 L40 28 Z' fill='%231a1814'/><path d='M78 18 L82 42 L60 28 Z' fill='%231a1814'/><circle cx='50' cy='56' r='34' fill='%231a1814'/><path d='M30 64 Q50 76 70 64 L66 90 Q50 92 34 90 Z' fill='%23ffffff'/><ellipse cx='50' cy='66' rx='16' ry='10' fill='%23ffffff'/><ellipse cx='38' cy='52' rx='6' ry='8' fill='%23c9a961'/><ellipse cx='62' cy='52' rx='6' ry='8' fill='%23c9a961'/><ellipse cx='38' cy='52' rx='1.5' ry='7' fill='%231a1814'/><ellipse cx='62' cy='52' rx='1.5' ry='7' fill='%231a1814'/><path d='M46 62 L54 62 L50 67 Z' fill='%231a1814'/></svg>" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -18,6 +19,8 @@
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.min.js"></script>
 <!-- html2pdf (HTML → PDF, usado en DOCX→PDF) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<!-- Tesseract.js (OCR para PDFs escaneados) -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 
 <style>
   :root{
@@ -59,7 +62,13 @@
     position: relative;
     z-index: 10;
   }
-  .brand{ display:flex; align-items:baseline; gap:10px; min-width:0; }
+  .brand{ display:flex; align-items:center; gap:12px; min-width:0; }
+  .brand-cat{
+    width: 36px; height: 36px;
+    flex-shrink: 0;
+    transition: transform .3s ease;
+  }
+  .brand-cat:hover{ transform: rotate(-8deg) scale(1.08); }
   .brand-mark{
     font-family: 'Fraunces', serif;
     font-weight: 800;
@@ -578,6 +587,97 @@
     .convert-grid{ grid-template-columns: 1fr; }
   }
 
+  /* ───── MODAL OCR (PDF escaneado) ───── */
+  .ocr-banner{
+    background: var(--bg);
+    border-left: 3px solid var(--accent);
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .ocr-banner strong{ color: var(--accent); display: block; margin-bottom: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; font-family: 'JetBrains Mono', monospace; }
+  .ocr-form-row{ margin-bottom: 14px; }
+  .ocr-form-row label.ocr-label{
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--ink-soft);
+    margin-bottom: 5px;
+  }
+  .ocr-range-inputs{ display: flex; gap: 8px; align-items: center; }
+  .ocr-range-inputs input{
+    flex: 1;
+    padding: 9px 11px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .ocr-range-inputs input:focus{ outline: none; border-color: var(--accent); background: var(--paper); }
+  .ocr-range-inputs span{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .ocr-lang-options{ display: flex; gap: 8px; flex-wrap: wrap; }
+  .ocr-lang-options label{
+    padding: 8px 14px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    cursor: pointer;
+    background: var(--paper);
+    transition: all .15s ease;
+    user-select: none;
+  }
+  .ocr-lang-options label:hover{ background: var(--ink); color: var(--bg); }
+  .ocr-lang-options input{ display: none; }
+  .ocr-lang-options input:checked + span{ }
+  .ocr-lang-options label:has(input:checked){
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .ocr-estimate{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--ink-soft);
+    margin-top: 4px;
+  }
+  .ocr-estimate strong{ color: var(--ink); }
+
+  /* Barra de progreso para el loading durante OCR */
+  .progress-bar{
+    width: 240px;
+    height: 4px;
+    background: rgba(0,0,0,.1);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .progress-bar-fill{
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width .25s ease;
+  }
+  .progress-text{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-soft);
+    margin-top: 4px;
+    letter-spacing: .05em;
+  }
+
   /* ───── PANEL DE PROPIEDADES (en sidebar, aparece al seleccionar campo) ───── */
   .prop-panel{
     background: var(--paper);
@@ -689,6 +789,7 @@
   @media (max-width: 768px){
     header{ padding: 10px 14px; flex-wrap: wrap; }
     .brand-mark{ font-size: 20px; }
+    .brand-cat{ width: 28px; height: 28px; }
     .brand-tag{ display: none; }
     .header-actions .btn span{ display: none; }
     .header-actions .btn{ padding: 9px 11px; }
@@ -753,8 +854,41 @@
 
 <header>
   <div class="brand">
-    <div class="brand-mark">Form<span>Forge</span></div>
-    <div class="brand-tag">PDF · Editable Fields</div>
+    <svg class="brand-cat" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-label="TinyPDF cat">
+      <!-- Orejas triangulares separadas -->
+      <path d="M22 18 L18 42 L40 28 Z" fill="#1a1814"/>
+      <path d="M78 18 L82 42 L60 28 Z" fill="#1a1814"/>
+      <!-- Interior de las orejas (acento sutil) -->
+      <path d="M24 24 L22 38 L34 30 Z" fill="#d2502b" opacity=".55"/>
+      <path d="M76 24 L78 38 L66 30 Z" fill="#d2502b" opacity=".55"/>
+      <!-- Cabeza redonda principal -->
+      <circle cx="50" cy="56" r="34" fill="#1a1814"/>
+      <!-- Pecho blanco (mancha "tuxedo") -->
+      <path d="M30 64 Q50 76 70 64 L66 90 Q50 92 34 90 Z" fill="#ffffff"/>
+      <!-- Hocico blanco -->
+      <ellipse cx="50" cy="66" rx="16" ry="10" fill="#ffffff"/>
+      <!-- Ojos almendrados dorados -->
+      <ellipse cx="38" cy="52" rx="6" ry="8" fill="#c9a961"/>
+      <ellipse cx="62" cy="52" rx="6" ry="8" fill="#c9a961"/>
+      <ellipse cx="38" cy="52" rx="1.5" ry="7" fill="#1a1814"/>
+      <ellipse cx="62" cy="52" rx="1.5" ry="7" fill="#1a1814"/>
+      <!-- Reflejos en los ojos -->
+      <circle cx="36" cy="49" r="1.2" fill="#ffffff"/>
+      <circle cx="60" cy="49" r="1.2" fill="#ffffff"/>
+      <!-- Naricita -->
+      <path d="M46 62 L54 62 L50 67 Z" fill="#1a1814"/>
+      <!-- Boca -->
+      <path d="M50 67 L50 70" stroke="#1a1814" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M50 70 Q46 73 43 71" stroke="#1a1814" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+      <path d="M50 70 Q54 73 57 71" stroke="#1a1814" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+      <!-- Bigotes -->
+      <line x1="20" y1="64" x2="34" y2="65" stroke="#1a1814" stroke-width="1" stroke-linecap="round"/>
+      <line x1="20" y1="70" x2="34" y2="69" stroke="#1a1814" stroke-width="1" stroke-linecap="round"/>
+      <line x1="80" y1="64" x2="66" y2="65" stroke="#1a1814" stroke-width="1" stroke-linecap="round"/>
+      <line x1="80" y1="70" x2="66" y2="69" stroke="#1a1814" stroke-width="1" stroke-linecap="round"/>
+    </svg>
+    <div class="brand-mark">Tiny<span>PDF</span></div>
+    <div class="brand-tag">PDF · Editor &amp; OCR</div>
   </div>
   <div class="header-actions">
     <input type="file" id="file-input" accept="application/pdf" style="display:none" />
@@ -928,6 +1062,47 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- Modal de OCR (cuando el PDF es escaneado) -->
+<div class="modal-bg" id="ocr-modal">
+  <div class="modal modal-lg">
+    <h2>PDF escaneado detectado</h2>
+    <p>Este PDF no contiene texto seleccionable — son imágenes escaneadas.</p>
+
+    <div class="ocr-banner">
+      <strong>OCR · Reconocimiento de texto</strong>
+      Podemos "leer" las imágenes con OCR y extraer el texto a un Word.
+      Tardará aproximadamente <strong id="ocr-time-estimate">10 segundos por página</strong>,
+      todo en tu navegador. El resultado depende de la calidad del escaneo: en libros nítidos sale muy bien, en escaneos viejos puede tener errores menores que vas a poder corregir en Word.
+    </div>
+
+    <div class="ocr-form-row">
+      <label class="ocr-label">Rango de páginas a procesar</label>
+      <div class="ocr-range-inputs">
+        <input type="number" id="ocr-page-from" min="1" placeholder="Desde" />
+        <span>—</span>
+        <input type="number" id="ocr-page-to" min="1" placeholder="Hasta" />
+        <span id="ocr-page-total"></span>
+      </div>
+      <div class="ocr-estimate" id="ocr-estimate-line"></div>
+    </div>
+
+    <div class="ocr-form-row">
+      <label class="ocr-label">Idioma del texto</label>
+      <div class="ocr-lang-options">
+        <label><input type="radio" name="ocr-lang" value="spa" checked /><span>Español</span></label>
+        <label><input type="radio" name="ocr-lang" value="eng" /><span>Inglés</span></label>
+        <label><input type="radio" name="ocr-lang" value="spa+eng" /><span>Español + Inglés</span></label>
+        <label><input type="radio" name="ocr-lang" value="por" /><span>Portugués</span></label>
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="ocr-cancel">Cancelar</button>
+      <button class="btn btn-primary" id="ocr-start">Iniciar OCR</button>
+    </div>
+  </div>
+</div>
+
 <div class="love-footer" aria-hidden="true">
   Con amor para
   <strong>MM</strong>
@@ -939,11 +1114,15 @@
 <div class="loading" id="loading">
   <div class="spinner"></div>
   <div class="loading-text" id="loading-text">Procesando…</div>
+  <div class="progress-bar" id="progress-bar" style="display: none;">
+    <div class="progress-bar-fill" id="progress-bar-fill"></div>
+  </div>
+  <div class="progress-text" id="progress-text" style="display: none;"></div>
 </div>
 
 <script>
 /* ============================================================
-   FormForge — PDF editable builder
+   TinyPDF — PDF editable builder
    PDF.js renders the original PDF onto canvases.
    pdf-lib embeds AcroForm fields into a copy of the PDF so the
    downloaded result is editable in any PDF viewer.
@@ -1573,7 +1752,8 @@ $('prop-size-plus').addEventListener('click', ()=>{
 });
 
 /* ───── GUARDAR / CARGAR PROYECTO (.ffp) ───── */
-// .ffp = FormForge Project: JSON con PDF en base64 + estado de campos.
+// .ffp = TinyPDF Project (formato interno: formforge-project para compat retroactiva con proyectos
+//        guardados previamente): JSON con PDF en base64 + estado de campos.
 // Permite volver a editar más tarde y regenerar el PDF.
 
 function bytesToBase64(bytes){
@@ -1618,7 +1798,7 @@ $('btn-save-project').addEventListener('click', ()=>{
     const a = document.createElement('a');
     const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
     a.href = url;
-    a.download = `formforge-${ts}.ffp`;
+    a.download = `tinypdf-${ts}.ffp`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1877,12 +2057,44 @@ async function pdfToDocx(file){
     toast('Librería docx no cargó. Refrescá la página.', true);
     return;
   }
+  showLoading('Analizando PDF…');
+  try{
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+
+    // ── DETECCIÓN DE PDF ESCANEADO ──
+    // Muestreamos las primeras páginas: si tienen 0 items de texto pero contienen
+    // imágenes, es un PDF escaneado → ofrecer OCR en lugar del flujo normal.
+    const sampleCount = Math.min(3, pdf.numPages);
+    let textItemsFound = 0;
+    for (let i = 1; i <= sampleCount; i++){
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      const items = tc.items.filter(it => it.str && it.str.trim().length > 0);
+      textItemsFound += items.length;
+    }
+
+    hideLoading();
+    if (textItemsFound === 0){
+      // PDF escaneado → ofrecer OCR
+      openOcrModal(pdf, buf, file.name);
+      return;
+    }
+
+    // PDF normal con texto extraíble → flujo original
+    await extractPdfToDocx(pdf, file.name);
+  } catch(err){
+    console.error(err);
+    toast('Error al analizar el PDF', true);
+    hideLoading();
+  }
+}
+
+/* Flujo principal de extracción de texto + imágenes para PDFs con texto seleccionable */
+async function extractPdfToDocx(pdf, fileName){
   showLoading('Convirtiendo PDF a Word…');
   try{
     const { Document, Packer, Paragraph, TextRun, ImageRun, PageBreak, HeadingLevel, AlignmentType } = window.docx;
-
-    const buf = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
     const docChildren = [];
 
     for (let p = 1; p <= pdf.numPages; p++){
@@ -1985,7 +2197,7 @@ async function pdfToDocx(file){
 
     showLoading('Generando archivo .docx…');
     const blob = await Packer.toBlob(doc);
-    const outName = file.name.replace(/\.pdf$/i, '') + '.docx';
+    const outName = fileName.replace(/\.pdf$/i, '') + '.docx';
     downloadBlob(blob, outName);
     toast('Word generado ✓');
   } catch(err){
@@ -2130,6 +2342,218 @@ function toRGBA(data, w, h){
     }
   }
   return out;
+}
+
+/* ───── OCR para PDFs escaneados ─────────────────────────────────────
+   Estrategia:
+   1. pdfToDocx detecta cuando las primeras páginas no tienen texto extraíble
+   2. Abre un modal donde el usuario elige rango de páginas + idioma
+   3. Tesseract.js (WASM) procesa cada página renderizada a canvas
+   4. Acumulamos el texto reconocido y generamos un DOCX
+*/
+const ocrState = {
+  pdf: null,
+  buffer: null,
+  fileName: '',
+  cancelled: false,
+};
+
+function openOcrModal(pdf, buffer, fileName){
+  ocrState.pdf = pdf;
+  ocrState.buffer = buffer;
+  ocrState.fileName = fileName;
+  ocrState.cancelled = false;
+
+  // Setear valores por defecto del rango
+  $('ocr-page-from').value = 1;
+  $('ocr-page-from').max = pdf.numPages;
+  $('ocr-page-to').value = pdf.numPages;
+  $('ocr-page-to').max = pdf.numPages;
+  $('ocr-page-total').textContent = `(de ${pdf.numPages})`;
+
+  updateOcrEstimate();
+  $('ocr-modal').classList.add('show');
+}
+
+function updateOcrEstimate(){
+  const from = parseInt($('ocr-page-from').value, 10) || 1;
+  const to   = parseInt($('ocr-page-to').value, 10) || 1;
+  const n = Math.max(0, to - from + 1);
+  // Estimación: ~10 segundos por página en hardware promedio
+  const totalSec = n * 10;
+  let timeStr;
+  if (totalSec < 60) timeStr = `${totalSec}s aprox.`;
+  else if (totalSec < 3600) timeStr = `${Math.round(totalSec/60)} min aprox.`;
+  else timeStr = `${(totalSec/3600).toFixed(1)} h aprox.`;
+  $('ocr-estimate-line').innerHTML = n > 0
+    ? `Vas a procesar <strong>${n} página${n!==1?'s':''}</strong>. Tiempo estimado: <strong>${timeStr}</strong>`
+    : `<strong style="color: var(--accent);">Rango inválido</strong>`;
+}
+$('ocr-page-from').addEventListener('input', updateOcrEstimate);
+$('ocr-page-to').addEventListener('input', updateOcrEstimate);
+
+$('ocr-cancel').addEventListener('click', ()=>{
+  $('ocr-modal').classList.remove('show');
+});
+$('ocr-modal').addEventListener('click', e=>{
+  if (e.target === $('ocr-modal')) $('ocr-modal').classList.remove('show');
+});
+
+$('ocr-start').addEventListener('click', async ()=>{
+  const from = Math.max(1, parseInt($('ocr-page-from').value, 10) || 1);
+  const to   = Math.min(ocrState.pdf.numPages, parseInt($('ocr-page-to').value, 10) || ocrState.pdf.numPages);
+  if (to < from){ toast('Rango inválido', true); return; }
+  const lang = document.querySelector('input[name="ocr-lang"]:checked').value;
+  $('ocr-modal').classList.remove('show');
+  await runOcr(from, to, lang);
+});
+
+async function runOcr(from, to, lang){
+  if (typeof Tesseract === 'undefined'){
+    toast('Tesseract.js no cargó. Refrescá la página.', true);
+    return;
+  }
+  showLoadingWithProgress('Inicializando OCR…');
+  setProgress(0, `cargando idioma ${lang}…`);
+
+  let worker = null;
+  try{
+    // Crear worker con logger para tracking de progreso
+    worker = await Tesseract.createWorker(lang, 1, {
+      logger: m => {
+        // m.status = "recognizing text", m.progress = 0..1
+        if (m && typeof m.progress === 'number' && m.status){
+          const pct = Math.round(m.progress * 100);
+          $('progress-text').textContent = `${m.status} · ${pct}%`;
+        }
+      },
+    });
+
+    const { Document, Packer, Paragraph, TextRun, PageBreak } = window.docx;
+    const docChildren = [];
+
+    // Configuración de render: scale 2 da buena calidad sin reventar memoria.
+    // Para escaneos de mala calidad podríamos subir a 3, pero es muy intensivo en memoria
+    // para PDFs largos.
+    const RENDER_SCALE_OCR = 2;
+    const total = to - from + 1;
+    const startTime = Date.now();
+
+    for (let p = from; p <= to; p++){
+      if (ocrState.cancelled) break;
+
+      const idx = p - from + 1;
+      const elapsed = (Date.now() - startTime) / 1000;
+      const avgPerPage = idx > 1 ? elapsed / (idx - 1) : 0;
+      const remaining = avgPerPage > 0 ? Math.round(avgPerPage * (total - idx + 1)) : 0;
+      const remainStr = remaining > 60 ? `~${Math.round(remaining/60)} min restantes` : remaining > 0 ? `~${remaining}s restantes` : '';
+
+      setLoadingText(`Página ${idx}/${total} (PDF pág. ${p})${remainStr ? ' · ' + remainStr : ''}`);
+      setProgress((idx - 1) / total * 100, `procesando página ${p}…`);
+
+      // Renderizar la página a un canvas
+      const page = await ocrState.pdf.getPage(p);
+      const viewport = page.getViewport({ scale: RENDER_SCALE_OCR });
+      const canvas = document.createElement('canvas');
+      canvas.width  = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      // OCR del canvas
+      try{
+        const { data } = await worker.recognize(canvas);
+        const text = (data.text || '').trim();
+
+        // Heading con número de página
+        docChildren.push(new Paragraph({
+          children: [new TextRun({
+            text: `— Página ${p} —`,
+            italics: true,
+            size: 20,
+            color: '888888',
+          })],
+          spacing: { before: 200, after: 100 },
+        }));
+
+        if (text){
+          // Dividir por párrafos (Tesseract usa doble salto de línea entre párrafos)
+          const paragraphs = text.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
+          for (const para of paragraphs){
+            // Las líneas dentro de un párrafo van con line-break
+            const lines = para.split('\n').map(s=>s.trim()).filter(Boolean);
+            const runs = [];
+            lines.forEach((line, i) => {
+              runs.push(new TextRun({ text: line, size: 22, font: 'Calibri' }));
+              if (i < lines.length - 1) runs.push(new TextRun({ text: '', break: 1 }));
+            });
+            docChildren.push(new Paragraph({ children: runs, spacing: { after: 120 } }));
+          }
+        } else {
+          docChildren.push(new Paragraph({
+            children: [new TextRun({ text: '(página sin texto reconocible)', italics: true, color: 'aaaaaa', size: 20 })],
+          }));
+        }
+      } catch(ocrErr){
+        console.warn(`OCR falló en página ${p}:`, ocrErr);
+        docChildren.push(new Paragraph({
+          children: [new TextRun({ text: `(error de OCR en página ${p})`, italics: true, color: 'ff5555', size: 20 })],
+        }));
+      }
+
+      // Liberar memoria del canvas
+      canvas.width = 0; canvas.height = 0;
+
+      // Page break entre páginas
+      if (p < to){
+        docChildren.push(new Paragraph({ children: [new PageBreak()] }));
+      }
+
+      // Pequeño respiro al event loop para que la UI siga respondiendo
+      await new Promise(r => setTimeout(r, 10));
+    }
+
+    setProgress(100, 'generando archivo…');
+    setLoadingText('Generando archivo .docx…');
+
+    const doc = new Document({
+      sections: [{ properties: {}, children: docChildren.length ? docChildren : [
+        new Paragraph({ children: [new TextRun('(El OCR no extrajo texto)')] })
+      ]}],
+    });
+    const blob = await Packer.toBlob(doc);
+    const outName = ocrState.fileName.replace(/\.pdf$/i, '') + '-ocr.docx';
+    downloadBlob(blob, outName);
+    toast('Word con texto OCR generado ✓');
+  } catch(err){
+    console.error(err);
+    toast('Error en el proceso de OCR', true);
+  } finally {
+    if (worker){
+      try { await worker.terminate(); } catch(e){}
+    }
+    hideLoadingWithProgress();
+  }
+}
+
+/* Helpers para el loading con barra de progreso */
+function showLoadingWithProgress(text){
+  setLoadingText(text);
+  $('progress-bar').style.display = 'block';
+  $('progress-text').style.display = 'block';
+  $('progress-bar-fill').style.width = '0%';
+  $('progress-text').textContent = '';
+  $('loading').classList.add('show');
+}
+function hideLoadingWithProgress(){
+  $('progress-bar').style.display = 'none';
+  $('progress-text').style.display = 'none';
+  $('loading').classList.remove('show');
+}
+function setLoadingText(t){ $('loading-text').textContent = t; }
+function setProgress(pct, sub){
+  $('progress-bar-fill').style.width = Math.max(0, Math.min(100, pct)) + '%';
+  if (sub != null) $('progress-text').textContent = sub;
 }
 
 /* ───── DOCX → PDF ─────────────────────────────────────────────────
