@@ -414,6 +414,50 @@
   .toast.show{ transform: translateX(-50%) translateY(0); }
   .toast.error{ background: var(--accent); }
 
+  /* ───── LOVE FOOTER (esquina inferior derecha) ───── */
+  .love-footer{
+    position: fixed;
+    bottom: 10px;
+    right: 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: .14em;
+    color: var(--ink-soft);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 100;
+    background: rgba(245, 241, 234, .75);
+    padding: 5px 10px;
+    border-radius: 3px;
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(0,0,0,.06);
+  }
+  .love-footer strong{
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: .08em;
+  }
+  .love-footer .heart{
+    width: 11px; height: 11px;
+    color: var(--accent);
+    transform-origin: center;
+    animation: heartbeat 1.6s ease-in-out infinite;
+  }
+  @keyframes heartbeat{
+    0%, 100% { transform: scale(1); }
+    20% { transform: scale(1.25); }
+    40% { transform: scale(1); }
+    60% { transform: scale(1.18); }
+    80% { transform: scale(1); }
+  }
+  @media (max-width: 768px){
+    .love-footer{ font-size: 8.5px; padding: 4px 8px; bottom: 8px; right: 10px; }
+    .love-footer .heart{ width: 10px; height: 10px; }
+  }
+
   /* ───── MODAL prompt para nombre del campo ───── */
   .modal-bg{
     position: fixed; inset: 0;
@@ -883,6 +927,14 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<div class="love-footer" aria-hidden="true">
+  Con amor para
+  <strong>MM</strong>
+  <svg class="heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 21s-7-4.5-9.5-9C1 9 2.5 5 6 5c2 0 3.5 1 4.5 2.5C11.5 6 13 5 15 5c3.5 0 5 4 3.5 7-2.5 4.5-9.5 9-9.5 9z"/>
+  </svg>
+</div>
 
 <div class="loading" id="loading">
   <div class="spinner"></div>
