@@ -1,0 +1,2217 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>PDF Form Builder · Crea PDFs editables</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<!-- PDF.js (renderiza el PDF original a canvas) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<!-- pdf-lib (escribe el PDF resultante con campos AcroForm) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<!-- mammoth.js (DOCX → HTML, usado en DOCX→PDF) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<!-- docx (genera archivos .docx, usado en PDF→DOCX) -->
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.min.js"></script>
+<!-- html2pdf (HTML → PDF, usado en DOCX→PDF) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<style>
+  :root{
+    --bg: #f5f1ea;
+    --bg-2: #ebe5da;
+    --ink: #1a1814;
+    --ink-soft: #5a544a;
+    --paper: #ffffff;
+    --accent: #d2502b;
+    --accent-2: #2b4d3f;
+    --accent-3: #c9a961;
+    --line: #2a2620;
+    --shadow: 0 1px 0 rgba(0,0,0,.04), 0 10px 30px -10px rgba(0,0,0,.15);
+    --radius: 4px;
+  }
+
+  *{ box-sizing: border-box; margin:0; padding:0; -webkit-tap-highlight-color: transparent; }
+  html, body{ height: 100%; }
+  body{
+    font-family: 'Fraunces', Georgia, serif;
+    background: var(--bg);
+    color: var(--ink);
+    overflow: hidden;
+    font-feature-settings: "ss01", "ss02";
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(210,80,43,.04), transparent 40%),
+      radial-gradient(circle at 80% 90%, rgba(43,77,63,.04), transparent 40%);
+  }
+
+  /* ───── HEADER ───── */
+  header{
+    border-bottom: 1.5px solid var(--line);
+    background: var(--bg);
+    padding: 14px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    position: relative;
+    z-index: 10;
+  }
+  .brand{ display:flex; align-items:baseline; gap:10px; min-width:0; }
+  .brand-mark{
+    font-family: 'Fraunces', serif;
+    font-weight: 800;
+    font-size: 26px;
+    letter-spacing: -.02em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .brand-mark span{ color: var(--accent); font-style: italic; }
+  .brand-tag{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .15em;
+    color: var(--ink-soft);
+    border-left: 1px solid var(--ink-soft);
+    padding-left: 10px;
+    white-space: nowrap;
+  }
+  .header-actions{ display:flex; gap:8px; flex-wrap: wrap; justify-content:flex-end; }
+
+  /* ───── BOTONES ───── */
+  .btn{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    padding: 10px 14px;
+    border: 1.5px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+    border-radius: var(--radius);
+    transition: all .15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+  }
+  .btn:hover:not(:disabled){ background: var(--ink); color: var(--bg); transform: translateY(-1px); }
+  .btn:active:not(:disabled){ transform: translateY(0); }
+  .btn:disabled{ opacity:.35; cursor: not-allowed; }
+  .btn-primary{ background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-primary:hover:not(:disabled){ background: var(--ink); border-color: var(--ink); color:#fff; }
+  .btn-ghost{ background: transparent; }
+  .btn svg{ width: 14px; height: 14px; }
+
+  /* ───── LAYOUT ───── */
+  .app{
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    height: calc(100vh - 65px);
+  }
+
+  /* ───── SIDEBAR (toolbox) ───── */
+  aside{
+    border-right: 1.5px solid var(--line);
+    background: var(--bg-2);
+    overflow-y: auto;
+    padding: 20px 18px;
+  }
+  .section-title{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .18em;
+    color: var(--ink-soft);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-title::after{ content: ''; flex: 1; height: 1px; background: var(--ink-soft); opacity: .3; }
+
+  .tool-grid{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 28px;
+  }
+  .tool{
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    padding: 14px 8px;
+    text-align: center;
+    cursor: pointer;
+    border-radius: var(--radius);
+    transition: all .15s ease;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    user-select: none;
+  }
+  .tool:hover{ background: var(--ink); color: var(--bg); transform: translateY(-2px); box-shadow: var(--shadow); }
+  .tool.active{ background: var(--accent); color: #fff; border-color: var(--accent); }
+  .tool svg{ width: 22px; height: 22px; }
+
+  .info-card{
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+  .info-card strong{ color: var(--ink); display:block; margin-bottom: 4px; font-weight: 600; }
+  .info-card .kbd{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    background: var(--bg);
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--ink-soft);
+    color: var(--ink);
+  }
+
+  /* ───── MAIN CANVAS AREA ───── */
+  main{
+    overflow: auto;
+    padding: 30px;
+    background:
+      linear-gradient(var(--bg) 1px, transparent 1px) 0 0 / 24px 24px,
+      linear-gradient(90deg, var(--bg) 1px, transparent 1px) 0 0 / 24px 24px,
+      var(--bg-2);
+    position: relative;
+  }
+
+  /* ───── EMPTY STATE ───── */
+  .empty{
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    text-align: center;
+    padding: 20px;
+  }
+  .empty-illustration{
+    width: 120px; height: 150px;
+    border: 2px solid var(--line);
+    background: var(--paper);
+    border-radius: 4px;
+    position: relative;
+    margin-bottom: 28px;
+    box-shadow: 8px 8px 0 var(--accent);
+    transform: rotate(-2deg);
+  }
+  .empty-illustration::before{
+    content: '';
+    position: absolute; top: 16px; left: 12px; right: 12px; height: 2px;
+    background: var(--ink); box-shadow: 0 10px 0 var(--ink), 0 20px 0 var(--ink), 0 30px 0 var(--ink-soft);
+  }
+  .empty-illustration::after{
+    content: 'PDF';
+    position: absolute; bottom: 12px; left: 0; right: 0;
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    color: var(--accent);
+    font-size: 14px;
+    letter-spacing: .1em;
+  }
+  .empty h1{
+    font-size: clamp(28px, 4vw, 48px);
+    font-weight: 800;
+    letter-spacing: -.03em;
+    line-height: 1;
+    margin-bottom: 12px;
+    max-width: 600px;
+  }
+  .empty h1 em{ color: var(--accent); font-style: italic; }
+  .empty p{
+    color: var(--ink-soft);
+    font-size: 16px;
+    max-width: 460px;
+    line-height: 1.5;
+    margin-bottom: 24px;
+  }
+  .dropzone{
+    border: 2px dashed var(--ink);
+    padding: 28px 36px;
+    border-radius: var(--radius);
+    background: var(--paper);
+    cursor: pointer;
+    transition: all .2s ease;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+  }
+  .dropzone:hover, .dropzone.drag{
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+    transform: scale(1.02);
+  }
+
+  /* ───── PAGES ───── */
+  #pages{ display: flex; flex-direction: column; align-items: center; gap: 24px; }
+  .page-wrap{
+    position: relative;
+    background: var(--paper);
+    box-shadow: var(--shadow);
+    border: 1px solid rgba(0,0,0,.1);
+  }
+  .page-wrap canvas{ display:block; max-width: 100%; height: auto; }
+  .page-num{
+    position: absolute;
+    top: -14px; right: -14px;
+    background: var(--ink);
+    color: var(--bg);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 2px;
+    letter-spacing: .1em;
+    z-index: 5;
+  }
+
+  /* Layer encima del PDF donde se dibujan los campos */
+  .field-layer{
+    position: absolute;
+    inset: 0;
+    cursor: crosshair;
+  }
+  .field-layer.tool-none{ cursor: default; }
+
+  /* ───── CAMPO (overlay editable en builder) ───── */
+  .field{
+    position: absolute;
+    border: 1.5px dashed var(--accent);
+    background: rgba(210, 80, 43, .08);
+    cursor: move;
+    box-sizing: border-box;
+    min-width: 14px;
+    min-height: 14px;
+    display: flex;
+    align-items: center;
+    padding: 4px 6px;
+    font-family: 'Fraunces', serif;
+    font-size: 13px;
+    color: var(--ink);
+    user-select: none;
+    touch-action: none;
+  }
+  .field.selected{
+    border-style: solid;
+    border-color: var(--accent-2);
+    background: rgba(43, 77, 63, .1);
+    box-shadow: 0 0 0 2px rgba(43, 77, 63, .2);
+  }
+  .field .field-label{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8.5px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    position: absolute;
+    top: -16px;
+    left: 0;
+    background: var(--paper);
+    padding: 1px 4px;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    pointer-events: none;
+  }
+  .field.selected .field-label{ color: var(--accent-2); border-color: var(--accent-2); }
+  .field-type-checkbox{
+    border: 1.5px solid var(--accent);
+    background: rgba(210,80,43,.08);
+    border-radius: 0;
+    padding: 0;             /* sin padding interno, se aprovecha todo el cuadrado */
+    min-width: 10px;
+    min-height: 10px;
+  }
+  .field-type-checkbox.selected{ border-color: var(--accent-2); background: rgba(43,77,63,.1); }
+  .field-type-signature{
+    background: rgba(201, 169, 97, .12);
+    border-color: var(--accent-3);
+    font-style: italic;
+    color: var(--ink-soft);
+    justify-content: center;
+  }
+  .field-type-signature.selected{ border-color: var(--accent-2); }
+
+  /* Cuando el campo es chico, ocultamos el label y compactamos los handles
+     para que no tapen visualmente el campo (clase aplicada via JS según tamaño) */
+  .field.compact .field-label{ display: none; }
+  .field.compact .handle.del{
+    width: 14px; height: 14px; top: -7px; right: -7px;
+    font-size: 10px;
+  }
+  .field.compact .handle.br{
+    width: 10px; height: 10px; bottom: -5px; right: -5px;
+    border-width: 1.5px;
+  }
+
+  /* Handles para redimensionar */
+  .handle{
+    position: absolute;
+    width: 14px; height: 14px;
+    background: var(--accent-2);
+    border: 2px solid var(--paper);
+    border-radius: 50%;
+    z-index: 2;
+    touch-action: none;
+  }
+  .handle.br{ bottom: -7px; right: -7px; cursor: nwse-resize; }
+  .handle.del{
+    top: -10px; right: -10px;
+    background: var(--ink);
+    width: 20px; height: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--bg);
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1;
+  }
+  .handle.del:hover{ background: var(--accent); }
+
+  /* ───── TOAST ───── */
+  .toast{
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(120%);
+    background: var(--ink);
+    color: var(--bg);
+    padding: 12px 20px;
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: .05em;
+    box-shadow: var(--shadow);
+    transition: transform .3s cubic-bezier(.34,1.56,.64,1);
+    z-index: 1000;
+    max-width: 90vw;
+  }
+  .toast.show{ transform: translateX(-50%) translateY(0); }
+  .toast.error{ background: var(--accent); }
+
+  /* ───── MODAL prompt para nombre del campo ───── */
+  .modal-bg{
+    position: fixed; inset: 0;
+    background: rgba(26,24,20,.6);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+    padding: 20px;
+    backdrop-filter: blur(4px);
+  }
+  .modal-bg.show{ display: flex; }
+  .modal{
+    background: var(--paper);
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    padding: 28px;
+    max-width: 420px;
+    width: 100%;
+    box-shadow: var(--shadow);
+  }
+  .modal h2{
+    font-size: 22px;
+    margin-bottom: 6px;
+    letter-spacing: -.02em;
+  }
+  .modal p{ color: var(--ink-soft); font-size: 14px; margin-bottom: 16px; }
+  .modal input{
+    width: 100%;
+    padding: 12px 14px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    margin-bottom: 16px;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .modal input:focus{ outline: none; border-color: var(--accent); background: var(--paper); }
+  .modal-actions{ display:flex; gap: 8px; justify-content:flex-end; }
+
+  /* ───── MODAL DE CONVERSIÓN (más ancho, con 2 cards) ───── */
+  .modal-lg{ max-width: 620px; }
+  .convert-grid{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 20px 0 12px;
+  }
+  .convert-card{
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 16px;
+    text-align: center;
+    background: var(--bg);
+    transition: all .15s ease;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+  .convert-card:hover{
+    border-color: var(--accent);
+    background: var(--paper);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+  }
+  .convert-card .convert-icon{
+    width: 44px; height: 44px;
+    margin: 0 auto 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 50%;
+  }
+  .convert-card:nth-child(2) .convert-icon{ background: var(--accent-2); }
+  .convert-card .convert-icon svg{ width: 22px; height: 22px; }
+  .convert-card h3{
+    font-size: 16px;
+    margin-bottom: 4px;
+    letter-spacing: -.01em;
+  }
+  .convert-card p{
+    font-size: 12px;
+    color: var(--ink-soft);
+    margin-bottom: 12px;
+    line-height: 1.4;
+  }
+  .convert-card .convert-btn{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    padding: 8px 14px;
+    border: 1.5px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+    border-radius: var(--radius);
+    display: inline-block;
+  }
+  .convert-card:hover .convert-btn{
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+  .convert-notice{
+    font-size: 11px;
+    color: var(--ink-soft);
+    background: var(--bg);
+    border-left: 3px solid var(--accent-3);
+    padding: 10px 12px;
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+  @media (max-width: 540px){
+    .convert-grid{ grid-template-columns: 1fr; }
+  }
+
+  /* ───── PANEL DE PROPIEDADES (en sidebar, aparece al seleccionar campo) ───── */
+  .prop-panel{
+    background: var(--paper);
+    border: 1.5px solid var(--accent-2);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 18px;
+    box-shadow: var(--shadow);
+  }
+  .prop-panel.hidden{ display: none; }
+  .prop-panel-title{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .15em;
+    color: var(--accent-2);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .prop-panel-title::before{
+    content: '';
+    width: 7px; height: 7px;
+    background: var(--accent-2);
+    border-radius: 50%;
+  }
+  .prop-row{ margin-bottom: 12px; }
+  .prop-row:last-child{ margin-bottom: 0; }
+  .prop-label{
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    color: var(--ink-soft);
+    margin-bottom: 5px;
+  }
+  .prop-input{
+    width: 100%;
+    padding: 8px 10px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .prop-input:focus{ outline: none; border-color: var(--accent); background: var(--paper); }
+  .prop-size-row{ display: flex; gap: 6px; align-items: center; }
+  .prop-size-row .prop-input{ flex: 1; }
+  .prop-size-btn{
+    width: 28px; height: 28px;
+    border: 1.5px solid var(--line);
+    background: var(--paper);
+    cursor: pointer;
+    border-radius: var(--radius);
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+  }
+  .prop-size-btn:hover{ background: var(--ink); color: var(--bg); }
+  .color-swatches{
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 5px;
+  }
+  .swatch{
+    aspect-ratio: 1;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    cursor: pointer;
+    position: relative;
+    transition: transform .12s ease;
+  }
+  .swatch:hover{ transform: scale(1.12); }
+  .swatch.active{
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-2);
+  }
+  .swatch.custom{
+    background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+    overflow: hidden;
+  }
+  .swatch.custom input{
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    border: 0;
+  }
+  .prop-field-info{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--ink-soft);
+    margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ───── RESPONSIVE / MOBILE ───── */
+  @media (max-width: 768px){
+    header{ padding: 10px 14px; flex-wrap: wrap; }
+    .brand-mark{ font-size: 20px; }
+    .brand-tag{ display: none; }
+    .header-actions .btn span{ display: none; }
+    .header-actions .btn{ padding: 9px 11px; }
+
+    .app{
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+      height: calc(100vh - 56px);
+    }
+    aside{
+      border-right: none;
+      border-bottom: 1.5px solid var(--line);
+      padding: 12px;
+      max-height: 30vh;
+    }
+    /* cuando el panel de propiedades está visible damos más espacio al sidebar */
+    aside:has(.prop-panel:not(.hidden)){ max-height: 50vh; }
+    .tool-grid{ grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
+    .tool{ padding: 10px 4px; font-size: 8.5px; }
+    .tool svg{ width: 18px; height: 18px; }
+    .info-card{ font-size: 12px; padding: 10px; }
+    .prop-panel{ padding: 10px; margin-bottom: 12px; }
+    .prop-row{ margin-bottom: 8px; }
+    .color-swatches{ grid-template-columns: repeat(8, 1fr); }
+    main{ padding: 14px 8px; }
+    #pages{ gap: 14px; }
+    .page-num{ font-size: 9px; padding: 3px 6px; }
+  }
+
+  /* Loading state */
+  .loading{
+    position: fixed;
+    inset: 0;
+    background: rgba(245, 241, 234, .9);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 998;
+    backdrop-filter: blur(6px);
+    flex-direction: column;
+    gap: 16px;
+  }
+  .loading.show{ display: flex; }
+  .spinner{
+    width: 36px; height: 36px;
+    border: 3px solid var(--ink);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin{ to{ transform: rotate(360deg); } }
+  .loading-text{
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .15em;
+    color: var(--ink);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">Form<span>Forge</span></div>
+    <div class="brand-tag">PDF · Editable Fields</div>
+  </div>
+  <div class="header-actions">
+    <input type="file" id="file-input" accept="application/pdf" style="display:none" />
+    <input type="file" id="project-input" accept=".ffp,application/json" style="display:none" />
+    <button class="btn" id="btn-open">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Abrir PDF</span>
+    </button>
+    <button class="btn" id="btn-convert">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      <span>Convertir</span>
+    </button>
+    <button class="btn" id="btn-load-project">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v13h18V7M3 7l3-4h12l3 4M3 7h18M12 12v5M9 14l3-2 3 2"/></svg>
+      <span>Cargar proyecto</span>
+    </button>
+    <button class="btn" id="btn-save-project" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8"/></svg>
+      <span>Guardar proyecto</span>
+    </button>
+    <button class="btn" id="btn-clear" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+      <span>Limpiar</span>
+    </button>
+    <button class="btn btn-primary" id="btn-save" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+      <span>Generar PDF editable</span>
+    </button>
+  </div>
+</header>
+
+<div class="app">
+  <aside>
+    <div class="section-title">Campos</div>
+    <div class="tool-grid">
+      <div class="tool" data-tool="text" title="Campo de texto">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V5h16v2M9 5v14M15 5v14M7 19h10"/></svg>
+        Texto
+      </div>
+      <div class="tool" data-tool="multiline" title="Área multilínea">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h12"/></svg>
+        Párrafo
+      </div>
+      <div class="tool" data-tool="checkbox" title="Casilla">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12l3 3 5-7"/></svg>
+        Casilla
+      </div>
+      <div class="tool" data-tool="date" title="Fecha">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4"/></svg>
+        Fecha
+      </div>
+      <div class="tool" data-tool="signature" title="Firma">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18s2-5 7-5 7 5 7 5M16 6l3 3-9 9H7v-3l9-9z"/></svg>
+        Firma
+      </div>
+      <div class="tool" data-tool="none" title="Solo mover/borrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l7.07 17 2.51-7.39L20 10.07 3 3z"/></svg>
+        Mover
+      </div>
+    </div>
+
+    <!-- Panel de propiedades: aparece sólo cuando hay un campo de texto seleccionado -->
+    <div class="prop-panel hidden" id="prop-panel">
+      <div class="prop-panel-title">Propiedades del campo</div>
+
+      <div class="prop-row">
+        <label class="prop-label">Nombre</label>
+        <input type="text" class="prop-input" id="prop-name" />
+      </div>
+
+      <div class="prop-row" id="prop-row-fontsize">
+        <label class="prop-label">Tamaño de tipografía (pt)</label>
+        <div class="prop-size-row">
+          <div class="prop-size-btn" id="prop-size-minus">−</div>
+          <input type="number" class="prop-input" id="prop-fontsize" min="6" max="72" step="1" />
+          <div class="prop-size-btn" id="prop-size-plus">+</div>
+        </div>
+      </div>
+
+      <div class="prop-row" id="prop-row-color">
+        <label class="prop-label">Color del texto</label>
+        <div class="color-swatches" id="color-swatches"></div>
+      </div>
+
+      <div class="prop-row">
+        <div class="prop-field-info" id="prop-field-info"></div>
+      </div>
+    </div>
+
+    <div class="section-title">Cómo usar</div>
+    <div class="info-card">
+      <strong>1.</strong> Cargá un PDF.<br>
+      <strong>2.</strong> Elegí un tipo de campo arriba.<br>
+      <strong>3.</strong> Hacé click (o tocá) sobre el PDF donde querés ponerlo.<br>
+      <strong>4.</strong> Arrastrá para moverlo, esquina ↘ para redimensionar, <span class="kbd">×</span> para borrarlo.<br>
+      <strong>5.</strong> "Generar PDF editable" y listo: el archivo descargado se puede completar en PC o celular con cualquier visor de PDF.
+    </div>
+
+    <div class="section-title" style="margin-top: 20px;">Atajos</div>
+    <div class="info-card">
+      <span class="kbd">Ctrl</span> + <span class="kbd">C</span> &nbsp;copiar campo<br>
+      <span class="kbd">Ctrl</span> + <span class="kbd">V</span> &nbsp;pegar campo<br>
+      <span class="kbd">Ctrl</span> + <span class="kbd">D</span> &nbsp;duplicar al lado<br>
+      <span class="kbd">Supr</span> / <span class="kbd">Del</span> &nbsp;borrar campo<br>
+      <span class="kbd">Esc</span> &nbsp;deseleccionar
+    </div>
+  </aside>
+
+  <main id="main">
+    <div class="empty" id="empty">
+      <div class="empty-illustration"></div>
+      <h1>Convertí cualquier PDF en un <em>formulario editable</em></h1>
+      <p>Agregale campos de texto, casillas, fechas y firmas. El PDF resultante queda editable en PC o celular, sin instalar nada.</p>
+      <div class="dropzone" id="dropzone">
+        ↓ Soltá un PDF acá o hacé click para elegirlo
+      </div>
+    </div>
+    <div id="pages"></div>
+  </main>
+</div>
+
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <h2>Nombre del campo</h2>
+    <p>Opcional. Sirve para identificarlo cuando alguien complete el formulario.</p>
+    <input type="text" id="modal-input" placeholder="ej: nombre_cliente" autocomplete="off" />
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="modal-cancel">Cancelar</button>
+      <button class="btn btn-primary" id="modal-ok">Aceptar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de conversión PDF↔DOCX -->
+<div class="modal-bg" id="convert-modal">
+  <div class="modal modal-lg">
+    <h2>Convertir documentos</h2>
+    <p>Conversiones rápidas entre PDF y Word, todo en tu navegador.</p>
+
+    <div class="convert-grid">
+      <div class="convert-card" id="card-pdf-to-docx">
+        <div class="convert-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+        </div>
+        <h3>PDF → Word</h3>
+        <p>Extrae texto e imágenes a un .docx editable</p>
+        <span class="convert-btn">Seleccionar PDF</span>
+        <input type="file" id="pdf-to-docx-input" accept="application/pdf" style="display:none" />
+      </div>
+
+      <div class="convert-card" id="card-docx-to-pdf">
+        <div class="convert-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        </div>
+        <h3>Word → PDF</h3>
+        <p>Convierte .docx a PDF preservando formato</p>
+        <span class="convert-btn">Seleccionar DOCX</span>
+        <input type="file" id="docx-to-pdf-input" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none" />
+      </div>
+    </div>
+
+    <div class="convert-notice">
+      <strong>Limitaciones:</strong> al convertir en el navegador, layouts complejos (tablas anidadas, múltiples columnas, fuentes muy específicas) pueden no preservarse exactamente. Para texto, imágenes y formato básico (negrita, cursiva, listas, headers) el resultado es muy bueno.
+    </div>
+
+    <div class="modal-actions" style="margin-top: 14px;">
+      <button class="btn btn-ghost" id="convert-modal-close">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="loading" id="loading">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loading-text">Procesando…</div>
+</div>
+
+<script>
+/* ============================================================
+   FormForge — PDF editable builder
+   PDF.js renders the original PDF onto canvases.
+   pdf-lib embeds AcroForm fields into a copy of the PDF so the
+   downloaded result is editable in any PDF viewer.
+   ============================================================ */
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+const $ = id => document.getElementById(id);
+const RENDER_SCALE = 1.5;   // calidad de renderizado on-screen
+const STORAGE_KEY = 'formforge-fields-v1';
+
+const state = {
+  pdfBytes: null,            // Uint8Array original
+  pdfDoc: null,              // pdf.js document
+  pages: [],                 // [{ pageNum, canvas, wrap, layer, viewport, baseWidth, baseHeight }]
+  fields: [],                // [{ id, type, page, x, y, w, h, name }]
+  selectedField: null,
+  activeTool: null,
+  fieldIdCounter: 0,
+  pendingField: null,        // campo a nombrar via modal
+  clipboardField: null,      // snapshot del último campo copiado con Ctrl+C
+};
+
+/* ───── UI helpers ───── */
+function toast(msg, isError=false){
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.toggle('error', isError);
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>t.classList.remove('show'), 2800);
+}
+function showLoading(text='Procesando…'){
+  $('loading-text').textContent = text;
+  $('loading').classList.add('show');
+}
+function hideLoading(){ $('loading').classList.remove('show'); }
+
+/* ───── TOOL SELECTION ───── */
+document.querySelectorAll('.tool').forEach(el=>{
+  el.addEventListener('click', ()=>{
+    const t = el.dataset.tool;
+    if (state.activeTool === t){
+      state.activeTool = null;
+      el.classList.remove('active');
+    } else {
+      state.activeTool = t === 'none' ? null : t;
+      document.querySelectorAll('.tool').forEach(x=>x.classList.remove('active'));
+      if (state.activeTool) el.classList.add('active');
+    }
+    document.querySelectorAll('.field-layer').forEach(layer=>{
+      layer.classList.toggle('tool-none', !state.activeTool);
+    });
+  });
+});
+
+/* ───── ABRIR PDF ───── */
+$('btn-open').addEventListener('click', ()=> $('file-input').click());
+$('dropzone').addEventListener('click', ()=> $('file-input').click());
+$('file-input').addEventListener('change', e=>{
+  if (e.target.files[0]) loadPdf(e.target.files[0]);
+});
+
+// drag & drop
+const dz = $('dropzone');
+['dragenter','dragover'].forEach(ev=>{
+  dz.addEventListener(ev, e=>{ e.preventDefault(); dz.classList.add('drag'); });
+});
+['dragleave','drop'].forEach(ev=>{
+  dz.addEventListener(ev, e=>{ e.preventDefault(); dz.classList.remove('drag'); });
+});
+dz.addEventListener('drop', e=>{
+  const f = e.dataTransfer.files[0];
+  if (f && f.type === 'application/pdf') loadPdf(f);
+  else toast('Soltá un archivo PDF válido', true);
+});
+
+async function loadPdf(file){
+  showLoading('Cargando PDF…');
+  try{
+    const buf = await file.arrayBuffer();
+    state.pdfBytes = new Uint8Array(buf);
+    state.pdfDoc = await pdfjsLib.getDocument({ data: state.pdfBytes.slice() }).promise;
+    state.fields = [];
+    state.fieldIdCounter = 0;
+    await renderAllPages();
+    $('empty').style.display = 'none';
+    $('btn-clear').disabled = false;
+    $('btn-save').disabled = false;
+    $('btn-save-project').disabled = false;
+    toast(`PDF cargado: ${state.pdfDoc.numPages} página(s)`);
+  } catch(err){
+    console.error(err);
+    toast('No se pudo abrir el PDF', true);
+  } finally {
+    hideLoading();
+  }
+}
+
+async function renderAllPages(){
+  const container = $('pages');
+  container.innerHTML = '';
+  state.pages = [];
+
+  for (let p = 1; p <= state.pdfDoc.numPages; p++){
+    const page = await state.pdfDoc.getPage(p);
+    const viewport = page.getViewport({ scale: RENDER_SCALE });
+
+    const wrap = document.createElement('div');
+    wrap.className = 'page-wrap';
+    wrap.style.width = viewport.width + 'px';
+    wrap.style.height = viewport.height + 'px';
+
+    const tag = document.createElement('div');
+    tag.className = 'page-num';
+    tag.textContent = `Pág ${p} / ${state.pdfDoc.numPages}`;
+    wrap.appendChild(tag);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    wrap.appendChild(canvas);
+
+    const layer = document.createElement('div');
+    layer.className = 'field-layer';
+    if (!state.activeTool) layer.classList.add('tool-none');
+    wrap.appendChild(layer);
+
+    container.appendChild(wrap);
+
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+
+    const pageInfo = {
+      pageNum: p, canvas, wrap, layer, viewport,
+      baseWidth: viewport.width / RENDER_SCALE,    // ancho en puntos PDF
+      baseHeight: viewport.height / RENDER_SCALE,
+    };
+    state.pages.push(pageInfo);
+
+    attachLayerHandlers(layer, pageInfo);
+  }
+}
+
+/* ───── CREAR CAMPOS AL CLICKEAR EN LA PÁGINA ───── */
+function attachLayerHandlers(layer, pageInfo){
+  // Marcamos al pointerdown si fue sobre layer vacío vs sobre un campo existente
+  layer.addEventListener('pointerdown', e=>{
+    if (e.target !== layer) return; // click fue sobre un campo existente, no creamos uno nuevo
+    if (!state.activeTool) {
+      // Deseleccionar si había algo seleccionado
+      deselectAll();
+      return;
+    }
+    const rect = layer.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    createField(state.activeTool, pageInfo, x, y);
+  });
+}
+
+function defaultSize(type){
+  switch(type){
+    case 'text':      return { w: 180, h: 28 };
+    case 'multiline': return { w: 260, h: 80 };
+    case 'checkbox':  return { w: 14,  h: 14 };
+    case 'date':      return { w: 140, h: 28 };
+    case 'signature': return { w: 200, h: 50 };
+    default:          return { w: 150, h: 28 };
+  }
+}
+function defaultLabel(type){
+  return ({
+    text: 'TEXTO',
+    multiline: 'PÁRRAFO',
+    checkbox: 'CASILLA',
+    date: 'FECHA',
+    signature: 'FIRMA',
+  })[type] || 'CAMPO';
+}
+
+function defaultFontSize(type){
+  // pt: tamaños razonables por tipo
+  return type === 'multiline' ? 11 : type === 'signature' ? 14 : 12;
+}
+
+function createField(type, pageInfo, x, y){
+  const size = defaultSize(type);
+  // centrar en el cursor
+  const fx = Math.max(0, x - size.w / 2);
+  const fy = Math.max(0, y - size.h / 2);
+
+  const field = {
+    id: ++state.fieldIdCounter,
+    type,
+    page: pageInfo.pageNum,
+    x: fx, y: fy, w: size.w, h: size.h,
+    name: `${type}_${state.fieldIdCounter}`,
+    fontSize: defaultFontSize(type),    // pt
+    color: '#000000',                   // hex
+  };
+  state.fields.push(field);
+  renderField(field, pageInfo);
+  selectField(field);
+}
+
+/* ───── RENDER de un campo en el layer ───── */
+function renderField(field, pageInfo){
+  const el = document.createElement('div');
+  el.className = `field field-type-${field.type}`;
+  el.dataset.id = field.id;
+  positionField(el, field);
+  applyFieldStyle(el, field);
+
+  // Label (solo para tipos != checkbox para no tapar tan poco espacio)
+  if (field.type !== 'checkbox'){
+    const lbl = document.createElement('div');
+    lbl.className = 'field-label';
+    lbl.textContent = defaultLabel(field.type);
+    el.appendChild(lbl);
+  }
+
+  // Contenido visual del campo (placeholder en pantalla, refleja tipografía y color)
+  if (field.type === 'signature'){
+    const ph = document.createElement('span');
+    ph.className = 'field-placeholder';
+    ph.textContent = '✎ firma';
+    ph.style.pointerEvents = 'none';
+    el.appendChild(ph);
+  } else if (field.type === 'date'){
+    const ph = document.createElement('span');
+    ph.className = 'field-placeholder';
+    ph.textContent = 'dd/mm/aaaa';
+    ph.style.opacity = '.5';
+    ph.style.pointerEvents = 'none';
+    el.appendChild(ph);
+  } else if (field.type === 'text' || field.type === 'multiline'){
+    const ph = document.createElement('span');
+    ph.className = 'field-placeholder';
+    ph.textContent = field.type === 'multiline' ? 'Texto…' : 'Texto';
+    ph.style.opacity = '.4';
+    ph.style.pointerEvents = 'none';
+    el.appendChild(ph);
+  }
+
+  // Handles (se muestran solo cuando está seleccionado, pero los dejamos siempre y CSS los oculta vía .selected)
+  const del = document.createElement('div');
+  del.className = 'handle del';
+  del.textContent = '×';
+  del.addEventListener('pointerdown', e=>{ e.stopPropagation(); deleteField(field); });
+  el.appendChild(del);
+
+  const br = document.createElement('div');
+  br.className = 'handle br';
+  el.appendChild(br);
+
+  pageInfo.layer.appendChild(el);
+
+  makeDraggable(el, br, field, pageInfo);
+
+  // click para seleccionar
+  el.addEventListener('pointerdown', e=>{
+    if (e.target.classList.contains('handle')) return;
+    selectField(field);
+  });
+
+  // doble click para renombrar
+  el.addEventListener('dblclick', e=>{
+    e.stopPropagation();
+    openNameModal(field);
+  });
+
+  field._el = el;
+}
+
+function positionField(el, field){
+  const px = field.w * RENDER_SCALE;
+  const py = field.h * RENDER_SCALE;
+  el.style.left = (field.x * RENDER_SCALE) + 'px';
+  el.style.top  = (field.y * RENDER_SCALE) + 'px';
+  el.style.width  = px + 'px';
+  el.style.height = py + 'px';
+  // Si el campo es chico en pantalla, compactamos los controles (×, handle ↘ y label)
+  // para que no tapen visualmente el contenido. Umbral: menor a ~40px en cualquier eje.
+  el.classList.toggle('compact', px < 40 || py < 28);
+}
+
+/* Aplica visualmente font-size y color al elemento del campo en el builder */
+function applyFieldStyle(el, field){
+  if (field.fontSize){
+    // pt → px (1pt ≈ 1.333px), no escalamos por RENDER_SCALE porque CSS ya está en px de pantalla
+    // y el canvas detrás también está al mismo zoom; así el preview es WYSIWYG aproximado
+    el.style.fontSize = (field.fontSize * 1.333 * RENDER_SCALE) + 'px';
+    el.style.lineHeight = '1.1';
+  }
+  if (field.color){
+    el.style.color = field.color;
+  }
+}
+
+/* ───── DRAG + RESIZE (pointer events: mouse + touch) ───── */
+function makeDraggable(el, resizeHandle, field, pageInfo){
+  let mode = null;       // 'move' | 'resize'
+  let startX = 0, startY = 0;
+  let origX = 0, origY = 0, origW = 0, origH = 0;
+  const layerRect = ()=> pageInfo.layer.getBoundingClientRect();
+
+  function onDown(e, m){
+    e.preventDefault();
+    e.stopPropagation();
+    mode = m;
+    startX = e.clientX; startY = e.clientY;
+    origX = field.x; origY = field.y; origW = field.w; origH = field.h;
+    el.setPointerCapture(e.pointerId);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    selectField(field);
+  }
+  function onMove(e){
+    if (!mode) return;
+    const dx = (e.clientX - startX) / RENDER_SCALE;
+    const dy = (e.clientY - startY) / RENDER_SCALE;
+    if (mode === 'move'){
+      field.x = Math.max(0, Math.min(pageInfo.baseWidth - field.w, origX + dx));
+      field.y = Math.max(0, Math.min(pageInfo.baseHeight - field.h, origY + dy));
+    } else {
+      field.w = Math.max(8, Math.min(pageInfo.baseWidth - field.x, origW + dx));
+      field.h = Math.max(8, Math.min(pageInfo.baseHeight - field.y, origH + dy));
+    }
+    positionField(el, field);
+  }
+  function onUp(e){
+    mode = null;
+    el.releasePointerCapture(e.pointerId);
+    el.removeEventListener('pointermove', onMove);
+    el.removeEventListener('pointerup', onUp);
+    el.removeEventListener('pointercancel', onUp);
+  }
+
+  el.addEventListener('pointerdown', e=>{
+    // Si el click fue sobre un handle, no movemos el elemento entero
+    if (e.target.classList.contains('handle')) return;
+    onDown(e, 'move');
+  });
+  resizeHandle.addEventListener('pointerdown', e=> onDown(e, 'resize'));
+}
+
+/* ───── SELECCIÓN / BORRADO ───── */
+function selectField(field){
+  deselectAll();
+  state.selectedField = field;
+  if (field && field._el) field._el.classList.add('selected');
+  updatePropPanel();
+}
+function deselectAll(){
+  state.selectedField = null;
+  document.querySelectorAll('.field.selected').forEach(el=> el.classList.remove('selected'));
+  updatePropPanel();
+}
+function deleteField(field){
+  state.fields = state.fields.filter(f=>f.id !== field.id);
+  if (field._el) field._el.remove();
+  if (state.selectedField === field) state.selectedField = null;
+  updatePropPanel();
+}
+
+// borrar con teclado
+document.addEventListener('keydown', e=>{
+  // No interceptamos atajos cuando el usuario está escribiendo en un input
+  const inEditable = document.activeElement &&
+    ['INPUT','TEXTAREA'].includes(document.activeElement.tagName);
+
+  // Delete / Backspace → borrar campo
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedField){
+    if (inEditable) return;
+    e.preventDefault();
+    deleteField(state.selectedField);
+    return;
+  }
+
+  // Escape → deseleccionar herramienta y campo
+  if (e.key === 'Escape'){
+    deselectAll();
+    state.activeTool = null;
+    document.querySelectorAll('.tool').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.field-layer').forEach(l=>l.classList.add('tool-none'));
+    return;
+  }
+
+  // Ctrl/Cmd + C → copiar campo seleccionado
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && state.selectedField){
+    if (inEditable) return;        // dejar copiar texto si están en un input
+    e.preventDefault();
+    copySelectedField();
+    return;
+  }
+
+  // Ctrl/Cmd + V → pegar campo del clipboard interno
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')){
+    if (inEditable) return;
+    if (!state.clipboardField){ return; }
+    e.preventDefault();
+    pasteField();
+    return;
+  }
+
+  // Ctrl/Cmd + D → duplicar campo seleccionado (atajo cómodo, sin tocar clipboard)
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D') && state.selectedField){
+    if (inEditable) return;
+    e.preventDefault();
+    duplicateField(state.selectedField);
+    return;
+  }
+});
+
+/* ───── COPY / PASTE / DUPLICATE de campos ───── */
+function snapshotField(f){
+  // Snapshot serializable (sin referencias DOM ni id)
+  return {
+    type: f.type,
+    page: f.page,
+    x: f.x, y: f.y, w: f.w, h: f.h,
+    name: f.name,
+    fontSize: f.fontSize ?? null,
+    color: f.color ?? null,
+  };
+}
+
+function copySelectedField(){
+  if (!state.selectedField) return;
+  state.clipboardField = snapshotField(state.selectedField);
+  toast(`Campo "${state.clipboardField.name}" copiado`);
+}
+
+// Genera un nombre único: "acepto" → "acepto_2", "acepto_2" → "acepto_3", etc.
+function nextName(baseName){
+  const m = baseName.match(/^(.*?)(?:_(\d+))?$/);
+  const base = m[1] || baseName;
+  let n = m[2] ? parseInt(m[2], 10) + 1 : 2;
+  const existing = new Set(state.fields.map(f=>f.name));
+  let candidate = `${base}_${n}`;
+  while (existing.has(candidate)){ n++; candidate = `${base}_${n}`; }
+  return candidate;
+}
+
+function pasteField(){
+  if (!state.clipboardField) return;
+  const snap = state.clipboardField;
+
+  // Decidir página destino: la página visible actual (la que más se ve en viewport)
+  // así si scrolleaste a otra página, pegás ahí; si no, en la página del original.
+  const targetPage = currentVisiblePage() || snap.page;
+  const pageInfo = state.pages[targetPage - 1];
+  if (!pageInfo) return;
+
+  // Offset diagonal para que no se superponga exactamente al original
+  const offset = 10;   // puntos PDF
+  let nx = snap.x + offset;
+  let ny = snap.y + offset;
+
+  // Mantener dentro de la página
+  nx = Math.max(0, Math.min(pageInfo.baseWidth  - snap.w, nx));
+  ny = Math.max(0, Math.min(pageInfo.baseHeight - snap.h, ny));
+
+  const field = {
+    id: ++state.fieldIdCounter,
+    type: snap.type,
+    page: targetPage,
+    x: nx, y: ny, w: snap.w, h: snap.h,
+    name: nextName(snap.name),
+    fontSize: snap.fontSize ?? defaultFontSize(snap.type),
+    color: snap.color ?? '#000000',
+  };
+  state.fields.push(field);
+  renderField(field, pageInfo);
+  selectField(field);
+
+  // Que el campo pegado quede a la vista si está fuera del viewport
+  field._el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+
+  toast(`Campo pegado · ${field.name}`);
+}
+
+function duplicateField(field){
+  const snap = snapshotField(field);
+  state.clipboardField = snap;
+  pasteField();
+}
+
+// Detecta qué página está más visible en el viewport (para pegar en ella)
+function currentVisiblePage(){
+  if (!state.pages.length) return 0;
+  const mainEl = $('main');
+  const mainRect = mainEl.getBoundingClientRect();
+  const viewportMid = mainRect.top + mainRect.height / 2;
+  let best = state.pages[0].pageNum;
+  let bestDist = Infinity;
+  for (const p of state.pages){
+    const r = p.wrap.getBoundingClientRect();
+    const mid = r.top + r.height / 2;
+    const dist = Math.abs(mid - viewportMid);
+    if (dist < bestDist){ bestDist = dist; best = p.pageNum; }
+  }
+  return best;
+}
+
+/* ───── MODAL para renombrar ───── */
+function openNameModal(field){
+  state.pendingField = field;
+  $('modal-input').value = field.name;
+  $('modal').classList.add('show');
+  setTimeout(()=> $('modal-input').focus(), 50);
+}
+$('modal-cancel').addEventListener('click', ()=>{
+  state.pendingField = null;
+  $('modal').classList.remove('show');
+});
+$('modal-ok').addEventListener('click', ()=>{
+  if (state.pendingField){
+    const v = $('modal-input').value.trim();
+    if (v) state.pendingField.name = v;
+  }
+  state.pendingField = null;
+  $('modal').classList.remove('show');
+});
+$('modal-input').addEventListener('keydown', e=>{
+  if (e.key === 'Enter') $('modal-ok').click();
+  if (e.key === 'Escape') $('modal-cancel').click();
+});
+
+/* ───── PANEL DE PROPIEDADES (font-size + color) ───── */
+const PRESET_COLORS = [
+  '#000000', '#1a1814', '#5a544a', '#d2502b', '#2b4d3f',
+  '#c9a961', '#1e40af', '#7c3aed', '#dc2626', '#16a34a',
+  '#0891b2', '#ea580c', '#be185d',
+];
+
+function buildColorSwatches(){
+  const wrap = $('color-swatches');
+  wrap.innerHTML = '';
+  PRESET_COLORS.forEach(hex=>{
+    const s = document.createElement('div');
+    s.className = 'swatch';
+    s.style.background = hex;
+    s.dataset.color = hex;
+    s.title = hex;
+    s.addEventListener('click', ()=>{
+      if (!state.selectedField) return;
+      state.selectedField.color = hex;
+      applyFieldStyle(state.selectedField._el, state.selectedField);
+      updatePropPanel();
+    });
+    wrap.appendChild(s);
+  });
+  // swatch custom con input color
+  const custom = document.createElement('div');
+  custom.className = 'swatch custom';
+  custom.title = 'Color personalizado';
+  const inp = document.createElement('input');
+  inp.type = 'color';
+  inp.addEventListener('input', e=>{
+    if (!state.selectedField) return;
+    state.selectedField.color = e.target.value;
+    applyFieldStyle(state.selectedField._el, state.selectedField);
+    updatePropPanel();
+  });
+  custom.appendChild(inp);
+  wrap.appendChild(custom);
+}
+buildColorSwatches();
+
+function fieldHasText(field){
+  return field && ['text','multiline','date','signature'].includes(field.type);
+}
+
+function updatePropPanel(){
+  const panel = $('prop-panel');
+  const f = state.selectedField;
+  if (!f){
+    panel.classList.add('hidden');
+    return;
+  }
+  panel.classList.remove('hidden');
+
+  $('prop-name').value = f.name || '';
+
+  // rows que sólo aplican a campos de texto
+  const showText = fieldHasText(f);
+  $('prop-row-fontsize').style.display = showText ? '' : 'none';
+  $('prop-row-color').style.display = showText ? '' : 'none';
+
+  if (showText){
+    $('prop-fontsize').value = f.fontSize || 12;
+    // marcar swatch activo
+    document.querySelectorAll('#color-swatches .swatch').forEach(s=>{
+      s.classList.toggle('active', s.dataset.color && s.dataset.color.toLowerCase() === (f.color||'').toLowerCase());
+    });
+  }
+
+  // info: tipo + página
+  $('prop-field-info').textContent = `${f.type.toUpperCase()} · pág ${f.page}`;
+}
+
+$('prop-name').addEventListener('input', e=>{
+  if (state.selectedField){
+    state.selectedField.name = e.target.value.trim() || state.selectedField.name;
+  }
+});
+
+function setFontSize(v){
+  if (!state.selectedField || !fieldHasText(state.selectedField)) return;
+  let n = parseFloat(v);
+  if (isNaN(n)) return;
+  n = Math.max(6, Math.min(72, Math.round(n)));
+  state.selectedField.fontSize = n;
+  $('prop-fontsize').value = n;
+  applyFieldStyle(state.selectedField._el, state.selectedField);
+}
+$('prop-fontsize').addEventListener('change', e=> setFontSize(e.target.value));
+$('prop-fontsize').addEventListener('input', e=> setFontSize(e.target.value));
+$('prop-size-minus').addEventListener('click', ()=>{
+  if (state.selectedField) setFontSize((state.selectedField.fontSize || 12) - 1);
+});
+$('prop-size-plus').addEventListener('click', ()=>{
+  if (state.selectedField) setFontSize((state.selectedField.fontSize || 12) + 1);
+});
+
+/* ───── GUARDAR / CARGAR PROYECTO (.ffp) ───── */
+// .ffp = FormForge Project: JSON con PDF en base64 + estado de campos.
+// Permite volver a editar más tarde y regenerar el PDF.
+
+function bytesToBase64(bytes){
+  // Convertir en chunks para no romper el call stack con PDFs grandes
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk){
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+function base64ToBytes(b64){
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+$('btn-save-project').addEventListener('click', ()=>{
+  if (!state.pdfBytes){ toast('Cargá un PDF primero', true); return; }
+  showLoading('Guardando proyecto…');
+  try{
+    // serializar campos sin referencias DOM
+    const fieldsClean = state.fields.map(f=>({
+      id: f.id, type: f.type, page: f.page,
+      x: f.x, y: f.y, w: f.w, h: f.h,
+      name: f.name,
+      fontSize: f.fontSize ?? null,
+      color: f.color ?? null,
+    }));
+    const project = {
+      _format: 'formforge-project',
+      _version: 1,
+      createdAt: new Date().toISOString(),
+      pdfBase64: bytesToBase64(state.pdfBytes),
+      fields: fieldsClean,
+      fieldIdCounter: state.fieldIdCounter,
+    };
+    const json = JSON.stringify(project);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+    a.href = url;
+    a.download = `formforge-${ts}.ffp`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=> URL.revokeObjectURL(url), 5000);
+    toast('Proyecto guardado ✓');
+  } catch(err){
+    console.error(err);
+    toast('Error al guardar el proyecto', true);
+  } finally {
+    hideLoading();
+  }
+});
+
+$('btn-load-project').addEventListener('click', ()=> $('project-input').click());
+$('project-input').addEventListener('change', async e=>{
+  const file = e.target.files[0];
+  if (!file) return;
+  showLoading('Cargando proyecto…');
+  try{
+    const text = await file.text();
+    const proj = JSON.parse(text);
+    if (proj._format !== 'formforge-project' || !proj.pdfBase64){
+      throw new Error('Archivo de proyecto inválido');
+    }
+
+    // restaurar PDF
+    state.pdfBytes = base64ToBytes(proj.pdfBase64);
+    state.pdfDoc = await pdfjsLib.getDocument({ data: state.pdfBytes.slice() }).promise;
+    state.fields = [];
+    state.fieldIdCounter = proj.fieldIdCounter || 0;
+    await renderAllPages();
+
+    // restaurar campos
+    for (const fd of (proj.fields || [])){
+      const pageInfo = state.pages[fd.page - 1];
+      if (!pageInfo) continue;
+      const field = {
+        id: fd.id,
+        type: fd.type,
+        page: fd.page,
+        x: fd.x, y: fd.y, w: fd.w, h: fd.h,
+        name: fd.name || `${fd.type}_${fd.id}`,
+        fontSize: fd.fontSize ?? defaultFontSize(fd.type),
+        color: fd.color || '#000000',
+      };
+      state.fields.push(field);
+      renderField(field, pageInfo);
+    }
+
+    $('empty').style.display = 'none';
+    $('btn-clear').disabled = false;
+    $('btn-save').disabled = false;
+    $('btn-save-project').disabled = false;
+    deselectAll();
+    toast(`Proyecto cargado · ${state.fields.length} campo(s)`);
+  } catch(err){
+    console.error(err);
+    toast('No se pudo cargar el proyecto', true);
+  } finally {
+    e.target.value = '';   // permitir recargar el mismo archivo
+    hideLoading();
+  }
+});
+
+/* ───── LIMPIAR ───── */
+$('btn-clear').addEventListener('click', ()=>{
+  if (!state.fields.length){ toast('No hay campos para limpiar'); return; }
+  if (!confirm('¿Borrar todos los campos agregados?')) return;
+  state.fields.forEach(f=> f._el && f._el.remove());
+  state.fields = [];
+  deselectAll();
+  toast('Campos eliminados');
+});
+
+/* ───── GENERAR PDF EDITABLE con pdf-lib ───── */
+function hexToRgb01(hex){
+  // '#rrggbb' → {r,g,b} en rango 0..1 para pdf-lib
+  if (!hex) return { r: 0, g: 0, b: 0 };
+  const h = hex.replace('#','');
+  const v = h.length === 3
+    ? h.split('').map(c=>c+c).join('')
+    : h;
+  const num = parseInt(v, 16);
+  return {
+    r: ((num >> 16) & 0xFF) / 255,
+    g: ((num >> 8)  & 0xFF) / 255,
+    b: ( num        & 0xFF) / 255,
+  };
+}
+
+$('btn-save').addEventListener('click', async ()=>{
+  if (!state.pdfBytes){ toast('Cargá un PDF primero', true); return; }
+  if (!state.fields.length){
+    if (!confirm('No agregaste ningún campo. ¿Querés descargar el PDF igual?')) return;
+  }
+  showLoading('Generando PDF editable…');
+  try{
+    const { PDFDocument, PDFName, PDFBool, rgb } = PDFLib;
+    const pdfDoc = await PDFDocument.load(state.pdfBytes.slice());
+    const form = pdfDoc.getForm();
+    const pages = pdfDoc.getPages();
+
+    // Asegurarse de nombres únicos
+    const usedNames = new Set();
+    function uniqueName(base){
+      let n = base, i = 1;
+      while (usedNames.has(n)) n = `${base}_${++i}`;
+      usedNames.add(n);
+      return n;
+    }
+
+    for (const f of state.fields){
+      const pdfPage = pages[f.page - 1];
+      if (!pdfPage) continue;
+      const pageHeight = pdfPage.getHeight();
+
+      // Coordenadas: HTML top-left → PDF bottom-left
+      const x = f.x;
+      const y = pageHeight - f.y - f.h;
+      const w = f.w;
+      const h = f.h;
+      const name = uniqueName(f.name);
+
+      let tf = null;
+      if (f.type === 'text' || f.type === 'date'){
+        tf = form.createTextField(name);
+        tf.addToPage(pdfPage, { x, y, width: w, height: h, borderWidth: 0 });
+      } else if (f.type === 'multiline'){
+        tf = form.createTextField(name);
+        tf.enableMultiline();
+        tf.addToPage(pdfPage, { x, y, width: w, height: h, borderWidth: 0 });
+      } else if (f.type === 'checkbox'){
+        const cb = form.createCheckBox(name);
+        cb.addToPage(pdfPage, { x, y, width: w, height: h });
+      } else if (f.type === 'signature'){
+        // pdf-lib no expone signature widgets de alto nivel, usamos text field
+        tf = form.createTextField(name);
+        tf.addToPage(pdfPage, { x, y, width: w, height: h, borderWidth: 0 });
+      }
+
+      // Aplicar tipografía y color a campos de texto
+      if (tf){
+        if (f.fontSize){
+          try { tf.setFontSize(f.fontSize); } catch(e){ /* ignore */ }
+        }
+        if (f.color){
+          try {
+            const c = hexToRgb01(f.color);
+            // pdf-lib >= 1.17 expone setForegroundColor / setBackgroundColor / setBorderColor en form fields
+            // setForegroundColor controla el color del texto del campo
+            if (typeof tf.setForegroundColor === 'function'){
+              tf.setForegroundColor(rgb(c.r, c.g, c.b));
+            } else {
+              // fallback: edit del DA (default appearance) string en el widget
+              applyColorViaDA(tf, c, f.fontSize || 12);
+            }
+          } catch(e){ /* ignore */ }
+        }
+      }
+    }
+
+    // NeedAppearances flag = appearance streams se regeneran al abrir el PDF
+    // (clave para que el color/tamaño se respete en Acrobat, Foxit y lectores móviles)
+    try{
+      const acroForm = form.acroForm;
+      acroForm.dict.set(PDFName.of('NeedAppearances'), PDFBool.True);
+    } catch(e){ /* no critical */ }
+
+    const out = await pdfDoc.save({ updateFieldAppearances: true });
+    const blob = new Blob([out], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'formulario-editable.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=> URL.revokeObjectURL(url), 5000);
+
+    toast('PDF editable descargado ✓');
+  } catch(err){
+    console.error(err);
+    toast('Error al generar el PDF', true);
+  } finally {
+    hideLoading();
+  }
+});
+
+// Fallback para versiones de pdf-lib sin setForegroundColor en TextField:
+// editamos la Default Appearance (DA) del widget para incluir el color rg
+function applyColorViaDA(textField, c01, fontSize){
+  try{
+    const widgets = textField.acroField.getWidgets();
+    const daString = `/Helv ${fontSize} Tf ${c01.r.toFixed(3)} ${c01.g.toFixed(3)} ${c01.b.toFixed(3)} rg`;
+    const { PDFString, PDFName } = PDFLib;
+    for (const w of widgets){
+      w.dict.set(PDFName.of('DA'), PDFString.of(daString));
+    }
+  } catch(e){ /* ignore */ }
+}
+
+/* ──────────────────────────────────────────────────────────────────
+   CONVERSIÓN PDF ↔ DOCX
+   ────────────────────────────────────────────────────────────────── */
+
+/* Apertura/cierre del modal */
+$('btn-convert').addEventListener('click', ()=> $('convert-modal').classList.add('show'));
+$('convert-modal-close').addEventListener('click', ()=> $('convert-modal').classList.remove('show'));
+$('convert-modal').addEventListener('click', e=>{
+  if (e.target === $('convert-modal')) $('convert-modal').classList.remove('show');
+});
+
+/* Cards → triggear el input file correspondiente */
+$('card-pdf-to-docx').addEventListener('click', ()=> $('pdf-to-docx-input').click());
+$('card-docx-to-pdf').addEventListener('click', ()=> $('docx-to-pdf-input').click());
+
+$('pdf-to-docx-input').addEventListener('change', async e=>{
+  const file = e.target.files[0];
+  if (!file) return;
+  $('convert-modal').classList.remove('show');
+  await pdfToDocx(file);
+  e.target.value = '';
+});
+$('docx-to-pdf-input').addEventListener('change', async e=>{
+  const file = e.target.files[0];
+  if (!file) return;
+  $('convert-modal').classList.remove('show');
+  await docxToPdf(file);
+  e.target.value = '';
+});
+
+/* Descarga un blob como archivo con nombre dado */
+function downloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=> URL.revokeObjectURL(url), 5000);
+}
+
+/* ───── PDF → DOCX ─────────────────────────────────────────────────
+   Estrategia:
+   1. Cargamos el PDF con PDF.js
+   2. Para cada página extraemos:
+      - Texto via getTextContent(): items con posición y tamaño
+      - Imágenes via getOperatorList() + page.objs.get() del XObject
+   3. Agrupamos items en líneas (por coordenada y) y líneas en párrafos
+   4. Construimos un docx.Document con los párrafos + ImageRun por cada imagen
+   5. Packer.toBlob() para descargar
+*/
+async function pdfToDocx(file){
+  if (typeof window.docx === 'undefined'){
+    toast('Librería docx no cargó. Refrescá la página.', true);
+    return;
+  }
+  showLoading('Convirtiendo PDF a Word…');
+  try{
+    const { Document, Packer, Paragraph, TextRun, ImageRun, PageBreak, HeadingLevel, AlignmentType } = window.docx;
+
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const docChildren = [];
+
+    for (let p = 1; p <= pdf.numPages; p++){
+      showLoading(`Procesando página ${p}/${pdf.numPages}…`);
+      const page = await pdf.getPage(p);
+      const textContent = await page.getTextContent();
+
+      // ── TEXTO ──
+      // Cada item: { str, transform: [a,b,c,d,e,f], height, width, fontName, hasEOL }
+      // transform[4]=x, transform[5]=y (PDF coords: origin bottom-left, y crece hacia arriba)
+      // Agrupamos por línea (mismo y aprox) y dentro de cada línea ordenamos por x
+      const items = textContent.items.filter(it => it.str && it.str.length > 0);
+      const lines = groupTextByLine(items);
+
+      // Convertimos líneas en párrafos (líneas cercanas en y se unen en un mismo párrafo si
+      // el "gap" entre líneas es chico — heurística aproximada)
+      const paragraphs = groupLinesIntoParagraphs(lines);
+
+      for (const para of paragraphs){
+        const runs = [];
+        for (let li = 0; li < para.length; li++){
+          const line = para[li];
+          // Concatenamos los items de la línea respetando espacios
+          let lineText = '';
+          for (let i = 0; i < line.items.length; i++){
+            const it = line.items[i];
+            const next = line.items[i+1];
+            lineText += it.str;
+            if (next){
+              // Si hay espacio horizontal significativo entre items, agregamos un espacio
+              const gap = next.transform[4] - (it.transform[4] + (it.width || 0));
+              if (gap > (it.height * 0.25) && !lineText.endsWith(' ')) lineText += ' ';
+            }
+          }
+          if (lineText.trim()){
+            // Estimamos size: height en pt × 2 = half-points para docx
+            const sizeHalfPt = Math.max(16, Math.min(48, Math.round((line.items[0].height || 12) * 2)));
+            runs.push(new TextRun({
+              text: lineText,
+              size: sizeHalfPt,
+              font: 'Calibri',
+            }));
+            if (li < para.length - 1){
+              runs.push(new TextRun({ text: '', break: 1 }));
+            }
+          }
+        }
+        if (runs.length){
+          docChildren.push(new Paragraph({ children: runs, spacing: { after: 120 } }));
+        }
+      }
+
+      // ── IMÁGENES ──
+      // Recorremos la lista de operadores y detectamos paintImageXObject
+      try{
+        const ops = await page.getOperatorList();
+        const seenImages = new Set();
+        for (let i = 0; i < ops.fnArray.length; i++){
+          if (ops.fnArray[i] === pdfjsLib.OPS.paintImageXObject){
+            const imgName = ops.argsArray[i][0];
+            if (seenImages.has(imgName)) continue;
+            seenImages.add(imgName);
+            try{
+              const imgData = await getPdfImage(page, imgName);
+              if (imgData){
+                docChildren.push(new Paragraph({
+                  children: [new ImageRun({
+                    data: imgData.bytes,
+                    transformation: {
+                      width: Math.min(500, imgData.width),
+                      height: Math.min(500, imgData.width) * (imgData.height / imgData.width),
+                    },
+                  })],
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: 120, after: 120 },
+                }));
+              }
+            } catch(imgErr){
+              console.warn(`No se pudo extraer la imagen ${imgName}:`, imgErr);
+            }
+          }
+        }
+      } catch(opErr){
+        console.warn(`No se pudo procesar imágenes de página ${p}:`, opErr);
+      }
+
+      // Page break entre páginas (excepto la última)
+      if (p < pdf.numPages){
+        docChildren.push(new Paragraph({ children: [new PageBreak()] }));
+      }
+    }
+
+    if (!docChildren.length){
+      docChildren.push(new Paragraph({ children: [new TextRun('(El PDF no contenía texto extraíble)')] }));
+    }
+
+    const doc = new Document({
+      sections: [{ properties: {}, children: docChildren }],
+    });
+
+    showLoading('Generando archivo .docx…');
+    const blob = await Packer.toBlob(doc);
+    const outName = file.name.replace(/\.pdf$/i, '') + '.docx';
+    downloadBlob(blob, outName);
+    toast('Word generado ✓');
+  } catch(err){
+    console.error(err);
+    toast('Error al convertir PDF a Word', true);
+  } finally {
+    hideLoading();
+  }
+}
+
+/* Agrupa items de texto en líneas (por coordenada y similar) */
+function groupTextByLine(items){
+  const TOL = 2; // tolerancia en pt para considerar misma línea
+  const sorted = [...items].sort((a, b) => b.transform[5] - a.transform[5]); // y descendente
+  const lines = [];
+  for (const it of sorted){
+    const y = it.transform[5];
+    let line = lines.find(l => Math.abs(l.y - y) < TOL);
+    if (!line){
+      line = { y, items: [] };
+      lines.push(line);
+    }
+    line.items.push(it);
+  }
+  for (const line of lines){
+    line.items.sort((a, b) => a.transform[4] - b.transform[4]); // x ascendente
+  }
+  return lines;
+}
+
+/* Agrupa líneas en párrafos: líneas con poco gap vertical se unen */
+function groupLinesIntoParagraphs(lines){
+  if (!lines.length) return [];
+  const paragraphs = [];
+  let current = [lines[0]];
+  for (let i = 1; i < lines.length; i++){
+    const prev = lines[i-1];
+    const curr = lines[i];
+    const gap = prev.y - curr.y;       // distancia vertical entre líneas
+    const avgH = curr.items[0]?.height || 12;
+    // Si el gap es mayor a ~1.6 veces la altura, lo tratamos como nuevo párrafo
+    if (gap > avgH * 1.6){
+      paragraphs.push(current);
+      current = [curr];
+    } else {
+      current.push(curr);
+    }
+  }
+  paragraphs.push(current);
+  return paragraphs;
+}
+
+/* Extrae una imagen del PDF por nombre y la convierte a PNG bytes */
+async function getPdfImage(page, imgName){
+  return new Promise((resolve, reject) => {
+    let resolved = false;
+    const timeout = setTimeout(() => {
+      if (!resolved){ resolved = true; reject(new Error('timeout')); }
+    }, 5000);
+
+    const callback = (img) => {
+      if (resolved) return;
+      resolved = true;
+      clearTimeout(timeout);
+      try{
+        if (!img || !img.width || !img.height){
+          return reject(new Error('imagen vacía'));
+        }
+        // img.data puede ser RGBA, RGB o grayscale según el formato del PDF
+        // Renderizamos a canvas y exportamos como PNG
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+
+        // Si hay bitmap directo (algunas versiones de PDF.js exponen .bitmap)
+        if (img.bitmap){
+          ctx.drawImage(img.bitmap, 0, 0);
+        } else if (img.data){
+          // Convertir a RGBA según el número de componentes
+          const rgba = toRGBA(img.data, img.width, img.height);
+          const imageData = new ImageData(new Uint8ClampedArray(rgba), img.width, img.height);
+          ctx.putImageData(imageData, 0, 0);
+        } else {
+          return reject(new Error('formato desconocido'));
+        }
+
+        canvas.toBlob(async (blob) => {
+          if (!blob){ reject(new Error('no blob')); return; }
+          const arrayBuffer = await blob.arrayBuffer();
+          resolve({
+            bytes: new Uint8Array(arrayBuffer),
+            width: img.width,
+            height: img.height,
+          });
+        }, 'image/png');
+      } catch(e){ reject(e); }
+    };
+
+    // En PDF.js 3.x los objetos suelen estar ya en .objs o .commonObjs
+    try{
+      page.objs.get(imgName, callback);
+    } catch(e){
+      try{
+        page.commonObjs.get(imgName, callback);
+      } catch(e2){
+        reject(e2);
+      }
+    }
+  });
+}
+
+/* Convierte un buffer de píxeles a RGBA según el número de componentes detectado */
+function toRGBA(data, w, h){
+  const totalPixels = w * h;
+  const comps = data.length / totalPixels;
+  if (comps === 4){
+    return data;   // ya RGBA
+  }
+  const out = new Uint8ClampedArray(totalPixels * 4);
+  if (comps === 3){
+    // RGB → RGBA
+    for (let i = 0, j = 0; i < data.length; i += 3, j += 4){
+      out[j] = data[i];
+      out[j+1] = data[i+1];
+      out[j+2] = data[i+2];
+      out[j+3] = 255;
+    }
+  } else if (comps === 1){
+    // Grayscale → RGBA
+    for (let i = 0, j = 0; i < data.length; i++, j += 4){
+      out[j] = out[j+1] = out[j+2] = data[i];
+      out[j+3] = 255;
+    }
+  } else {
+    // Fallback: copy first 4 components per pixel
+    for (let i = 0; i < totalPixels; i++){
+      out[i*4]   = data[i*comps]     ?? 0;
+      out[i*4+1] = data[i*comps + 1] ?? 0;
+      out[i*4+2] = data[i*comps + 2] ?? 0;
+      out[i*4+3] = 255;
+    }
+  }
+  return out;
+}
+
+/* ───── DOCX → PDF ─────────────────────────────────────────────────
+   Estrategia:
+   1. Cargamos el DOCX con mammoth.convertToHtml() → HTML con estilos básicos
+      (mammoth maneja: negrita, cursiva, headers, listas, imágenes embebidas)
+   2. Inyectamos el HTML en un wrapper oculto con CSS tipo Word
+      (A4, márgenes, fuente serif, line-height 1.5)
+   3. html2pdf renderiza con html2canvas + jsPDF a un PDF A4 multipágina
+*/
+async function docxToPdf(file){
+  if (typeof window.mammoth === 'undefined'){
+    toast('Librería mammoth no cargó. Refrescá la página.', true);
+    return;
+  }
+  if (typeof window.html2pdf === 'undefined'){
+    toast('Librería html2pdf no cargó. Refrescá la página.', true);
+    return;
+  }
+  showLoading('Leyendo DOCX…');
+  try{
+    const buf = await file.arrayBuffer();
+
+    // mammoth con conversor de imágenes a data URLs (las preserva inline)
+    const result = await mammoth.convertToHtml(
+      { arrayBuffer: buf },
+      {
+        convertImage: mammoth.images.imgElement(image => {
+          return image.read('base64').then(data => ({
+            src: `data:${image.contentType};base64,${data}`,
+          }));
+        }),
+        styleMap: [
+          "p[style-name='Heading 1'] => h1:fresh",
+          "p[style-name='Heading 2'] => h2:fresh",
+          "p[style-name='Heading 3'] => h3:fresh",
+          "p[style-name='Title'] => h1.title:fresh",
+          "b => strong",
+          "i => em",
+        ],
+      }
+    );
+
+    if (result.messages && result.messages.length){
+      console.warn('Mammoth messages:', result.messages);
+    }
+
+    showLoading('Renderizando…');
+
+    // Wrapper invisible con CSS tipo página A4
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = `
+      position: fixed;
+      left: -10000px;
+      top: 0;
+      width: 794px;            /* A4 ancho a 96 DPI */
+      padding: 72px 90px;       /* márgenes Word default (~2.5cm) */
+      box-sizing: border-box;
+      font-family: 'Calibri', 'Helvetica', Arial, sans-serif;
+      font-size: 11pt;
+      line-height: 1.5;
+      color: #000;
+      background: #fff;
+    `;
+    // Estilos para los elementos comunes
+    wrapper.innerHTML = `
+      <style>
+        .ff-doc h1 { font-size: 22pt; font-weight: 600; margin: 18pt 0 8pt; line-height: 1.2; }
+        .ff-doc h2 { font-size: 17pt; font-weight: 600; margin: 14pt 0 6pt; line-height: 1.2; }
+        .ff-doc h3 { font-size: 14pt; font-weight: 600; margin: 12pt 0 5pt; line-height: 1.2; }
+        .ff-doc h1.title { font-size: 26pt; font-weight: 700; text-align: center; margin-bottom: 18pt; }
+        .ff-doc p { margin: 0 0 8pt; }
+        .ff-doc strong { font-weight: 600; }
+        .ff-doc em { font-style: italic; }
+        .ff-doc ul, .ff-doc ol { margin: 0 0 8pt; padding-left: 24pt; }
+        .ff-doc li { margin-bottom: 3pt; }
+        .ff-doc table { border-collapse: collapse; margin: 8pt 0; max-width: 100%; }
+        .ff-doc td, .ff-doc th { border: 1px solid #888; padding: 4pt 6pt; font-size: 10.5pt; vertical-align: top; }
+        .ff-doc th { background: #f0f0f0; font-weight: 600; }
+        .ff-doc img { max-width: 100%; height: auto; display: block; margin: 8pt auto; }
+        .ff-doc a { color: #0563c1; text-decoration: underline; }
+        .ff-doc blockquote { border-left: 3px solid #ccc; padding-left: 12pt; margin: 8pt 0; color: #444; }
+      </style>
+      <div class="ff-doc">${result.value}</div>
+    `;
+    document.body.appendChild(wrapper);
+
+    // Esperar a que las imágenes carguen para que html2canvas las capture
+    const imgs = wrapper.querySelectorAll('img');
+    if (imgs.length){
+      await Promise.all([...imgs].map(img => {
+        if (img.complete) return Promise.resolve();
+        return new Promise(res => {
+          img.addEventListener('load', res, { once: true });
+          img.addEventListener('error', res, { once: true });
+        });
+      }));
+    }
+
+    showLoading('Generando PDF…');
+
+    const outName = file.name.replace(/\.docx?$/i, '') + '.pdf';
+    await window.html2pdf().set({
+      margin: 0,
+      filename: outName,
+      image: { type: 'jpeg', quality: 0.95 },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff',
+      },
+      jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' },
+      pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
+    }).from(wrapper).save();
+
+    wrapper.remove();
+    toast('PDF generado ✓');
+  } catch(err){
+    console.error(err);
+    toast('Error al convertir Word a PDF', true);
+  } finally {
+    hideLoading();
+  }
+}
+
+/* ───── deseleccionar al clickear fuera ───── */
+document.addEventListener('pointerdown', e=>{
+  if (!e.target.closest('.field') && !e.target.closest('.tool')) {
+    // si el click fue dentro de un layer en modo "agregar", se maneja en attachLayerHandlers
+    // si no había herramienta activa, deselectAll ya se llamó allá
+  }
+});
+
+</script>
+</body>
+</html>
